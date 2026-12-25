@@ -1,0 +1,28 @@
+global:
+  secretName: akiba-runtime
+  webOrigin: https://akiba.example.com
+  # These values are Secret key names, not the secret values.
+  databaseUrl: DATABASE_URL
+  redisUrl: REDIS_URL
+  rabbitmqUrl: RABBITMQ_URL
+  jwtSecretKey: JWT_SECRET
+  mfaEncryptionKey: MFA_ENCRYPTION_KEY
+  openaiApiKey: OPENAI_API_KEY
+  openaiModel: gpt-4.1-mini
+  mpesaEnv: sandbox
+  mpesaConsumerKey: MPESA_CONSUMER_KEY
+  mpesaConsumerSecret: MPESA_CONSUMER_SECRET
+  mpesaPasskey: MPESA_PASSKEY
+  mpesaCallbackUrl: MPESA_CALLBACK_URL
+  mpesaCallbackSecret: MPESA_CALLBACK_SECRET
+ingress:
+  enabled: true
+  className: nginx
+  host: akiba.example.com
+  tlsSecretName: akiba-tls
+images:
+  web: "<aws-account>.dkr.ecr.af-south-1.amazonaws.com/akiba/web:<version>"
+  coreApi: "<aws-account>.dkr.ecr.af-south-1.amazonaws.com/akiba/core-api:<version>"
+  assistant: "<aws-account>.dkr.ecr.af-south-1.amazonaws.com/akiba/assistant:<version>"
+  fraudMl: "<aws-account>.dkr.ecr.af-south-1.amazonaws.com/akiba/fraud-ml:<version>"
+  worker: "<aws-account>.dkr.ecr.af-south-1.amazonaws.com/akiba/worker:<version>"

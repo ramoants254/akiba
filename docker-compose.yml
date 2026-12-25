@@ -1,0 +1,142 @@
+name: akiba
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-akiba_local_only}
+      POSTGRES_DB: ${POSTGRES_DB:-akiba}
+      AKIBA_APP_USER: ${AKIBA_APP_USER:-akiba_app}
+      AKIBA_APP_PASSWORD: ${AKIBA_APP_PASSWORD:-akiba_app_local_only}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro
+      - ./scripts/bootstrap-runtime-role.sh:/docker-entrypoint-initdb.d/002-runtime-role.sh:ro
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-akiba}"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-akiba}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-akiba_local_only}
+    ports: ["5672:5672", "15672:15672"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+  worker:
+    build: ./services/worker
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgres://${AKIBA_APP_USER:-akiba_app}:${AKIBA_APP_PASSWORD:-akiba_app_local_only}@postgres:5432/${POSTGRES_DB:-akiba}}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-akiba}:${RABBITMQ_PASSWORD:-akiba_local_only}@rabbitmq:5672
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      core-api: { condition: service_healthy }
+  core-api:
+    build: ./services/core-api
+    restart: unless-stopped
+    environment:
+      PORT: 4000
+      DATABASE_URL: ${DATABASE_URL:-postgres://${AKIBA_APP_USER:-akiba_app}:${AKIBA_APP_PASSWORD:-akiba_app_local_only}@postgres:5432/${POSTGRES_DB:-akiba}}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      MPESA_ENV: ${MPESA_ENV:-sandbox}
+      MPESA_BASE_URL: ${MPESA_BASE_URL:-}
+      MPESA_CONSUMER_KEY: ${MPESA_CONSUMER_KEY:-}
+      MPESA_CONSUMER_SECRET: ${MPESA_CONSUMER_SECRET:-}
+      MPESA_SHORTCODE: ${MPESA_SHORTCODE:-}
+      MPESA_PARTY_B: ${MPESA_PARTY_B:-}
+      MPESA_PASSKEY: ${MPESA_PASSKEY:-}
+      MPESA_TRANSACTION_TYPE: ${MPESA_TRANSACTION_TYPE:-CustomerPayBillOnline}
+      MPESA_CALLBACK_URL: ${MPESA_CALLBACK_URL:-}
+      MPESA_CALLBACK_SECRET: ${MPESA_CALLBACK_SECRET:-}
+      FRAUD_ML_URL: http://fraud-ml:8000
+    ports: ["4000:4000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      fraud-ml: { condition: service_started }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4000/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+  fraud-ml:
+    build: ./services/fraud-ml
+    restart: unless-stopped
+    ports: ["8000:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+  assistant:
+    build: ./services/assistant
+    restart: unless-stopped
+    environment:
+      PORT: 4100
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4.1-mini}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      CORE_API_URL: http://core-api:4000
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+    ports: ["4100:4100"]
+    depends_on:
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4100/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+  web:
+    build: ./services/web
+    restart: unless-stopped
+    ports: ["3000:3000"]
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
+      NEXT_PUBLIC_ASSISTANT_URL: http://localhost:4100
+    depends_on:
+      core-api: { condition: service_healthy }
+      assistant: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000 >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    profiles: [observability]
+    restart: unless-stopped
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports: ["9090:9090"]
+    depends_on: [core-api]
+volumes:
+  postgres_data:
+  redis_data:
+  prometheus_data:

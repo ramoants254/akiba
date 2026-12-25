@@ -1,0 +1,10 @@
+FROM node:22-bookworm-slim
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends wget ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN chown -R node:node /app
+USER node
+EXPOSE 4000
+CMD ["npm","start"]

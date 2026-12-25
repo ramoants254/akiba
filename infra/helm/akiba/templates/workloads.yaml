@@ -1,0 +1,63 @@
+{{- $root := . -}}
+{{- $workloads := dict
+  "web" (dict "image" .Values.images.web "port" 3000 "replicas" .Values.replicas.web "resources" .Values.resources.web "path" "/" "env" (list (dict "name" "NEXT_PUBLIC_API_URL" "value" "/api") (dict "name" "NEXT_PUBLIC_ASSISTANT_URL" "value" "/assistant")))
+  "core-api" (dict "image" .Values.images.coreApi "port" 4000 "replicas" .Values.replicas.coreApi "resources" .Values.resources.coreApi "path" "/health" "env" (list (dict "name" "PORT" "value" "4000") (dict "name" "DATABASE_URL" "secret" .Values.global.databaseUrl) (dict "name" "REDIS_URL" "secret" .Values.global.redisUrl) (dict "name" "JWT_SECRET" "secret" .Values.global.jwtSecretKey) (dict "name" "MFA_ENCRYPTION_KEY" "secret" .Values.global.mfaEncryptionKey) (dict "name" "MPESA_CONSUMER_KEY" "secret" .Values.global.mpesaConsumerKey) (dict "name" "MPESA_CONSUMER_SECRET" "secret" .Values.global.mpesaConsumerSecret) (dict "name" "MPESA_PASSKEY" "secret" .Values.global.mpesaPasskey) (dict "name" "MPESA_CALLBACK_URL" "secret" .Values.global.mpesaCallbackUrl) (dict "name" "MPESA_CALLBACK_SECRET" "secret" .Values.global.mpesaCallbackSecret) (dict "name" "MPESA_ENV" "value" .Values.global.mpesaEnv) (dict "name" "MPESA_BASE_URL" "value" .Values.global.mpesaBaseUrl) (dict "name" "MPESA_SHORTCODE" "value" .Values.global.mpesaShortcode) (dict "name" "MPESA_PARTY_B" "value" .Values.global.mpesaPartyB) (dict "name" "MPESA_TRANSACTION_TYPE" "value" .Values.global.mpesaTransactionType) (dict "name" "COOKIE_SECURE" "value" "true") (dict "name" "COOKIE_PATH_PREFIX" "value" "/api") (dict "name" "FRAUD_ML_URL" "value" "http://RELEASE-akiba-fraud-ml:8000") (dict "name" "WEB_ORIGIN" "value" .Values.global.webOrigin)))
+  "assistant" (dict "image" .Values.images.assistant "port" 4100 "replicas" .Values.replicas.assistant "resources" .Values.resources.assistant "path" "/health" "env" (list (dict "name" "PORT" "value" "4100") (dict "name" "CORE_API_URL" "value" "http://RELEASE-akiba-core-api:4000") (dict "name" "JWT_SECRET" "secret" .Values.global.jwtSecretKey) (dict "name" "OPENAI_API_KEY" "secret" .Values.global.openaiApiKey) (dict "name" "OPENAI_MODEL" "value" .Values.global.openaiModel) (dict "name" "REDIS_URL" "secret" .Values.global.redisUrl) (dict "name" "WEB_ORIGIN" "value" .Values.global.webOrigin)))
+  "fraud-ml" (dict "image" .Values.images.fraudMl "port" 8000 "replicas" .Values.replicas.fraudMl "resources" .Values.resources.fraudMl "path" "/health" "env" (list (dict "name" "MODEL_PATH" "value" .Values.global.fraudModelPath)))
+  "worker" (dict "image" .Values.images.worker "port" 0 "replicas" .Values.replicas.worker "resources" .Values.resources.worker "path" "" "env" (list (dict "name" "DATABASE_URL" "secret" .Values.global.databaseUrl) (dict "name" "RABBITMQ_URL" "secret" .Values.global.rabbitmqUrl)))
+}}
+{{- range $name, $work := $workloads }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "akiba.fullname" $root }}-{{ $name }}
+  labels:
+    {{- include "akiba.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+spec:
+  replicas: {{ $work.replicas }}
+  selector:
+    matchLabels: { app.kubernetes.io/instance: {{ $root.Release.Name }}, app.kubernetes.io/component: {{ $name }} }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/instance: {{ $root.Release.Name }}, app.kubernetes.io/component: {{ $name }} }
+    spec:
+      {{- with $root.Values.imagePullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: {{ $name }}
+          image: {{ $work.image | quote }}
+          imagePullPolicy: IfNotPresent
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ["ALL"] } }
+          {{- if gt (int $work.port) 0 }}
+          ports: [{ name: http, containerPort: {{ $work.port }}, protocol: TCP }]
+          startupProbe: { httpGet: { path: {{ $work.path }}, port: http }, failureThreshold: 30, periodSeconds: 5 }
+          readinessProbe: { httpGet: { path: {{ $work.path }}, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: {{ $work.path }}, port: http }, periodSeconds: 20 }
+          {{- end }}
+          env:
+            {{- range $env := $work.env }}
+            - name: {{ $env.name }}
+              {{- if hasKey $env "secret" }}
+              valueFrom: { secretKeyRef: { name: $root.Values.global.secretName, key: {{ $env.secret }} } }
+              {{- else }}
+              value: {{ replace "RELEASE" $root.Release.Name $env.value | quote }}
+              {{- end }}
+            {{- end }}
+          {{- if and (eq $name "fraud-ml") $root.Values.fraudModel.existingClaim }}
+          volumeMounts:
+            - name: fraud-model
+              mountPath: /app/models
+              readOnly: true
+          {{- end }}
+          resources: {{ toYaml $work.resources | nindent 12 }}
+      {{- if and (eq $name "fraud-ml") $root.Values.fraudModel.existingClaim }}
+      volumes:
+        - name: fraud-model
+          persistentVolumeClaim:
+            claimName: {{ $root.Values.fraudModel.existingClaim }}
+      {{- end }}
+{{- end }}

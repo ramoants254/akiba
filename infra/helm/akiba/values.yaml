@@ -1,0 +1,59 @@
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+global:
+  secretName: akiba-runtime
+  webOrigin: https://akiba.example.com
+  databaseUrl: DATABASE_URL
+  redisUrl: REDIS_URL
+  rabbitmqUrl: RABBITMQ_URL
+  jwtSecretKey: JWT_SECRET
+  mfaEncryptionKey: MFA_ENCRYPTION_KEY
+  openaiApiKey: OPENAI_API_KEY
+  openaiModel: gpt-4.1-mini
+  fraudModelPath: /app/models/fraud_isolation_forest.joblib
+  mpesaEnv: sandbox
+  mpesaBaseUrl: ""
+  mpesaShortcode: ""
+  mpesaPartyB: ""
+  mpesaTransactionType: CustomerPayBillOnline
+  mpesaConsumerKey: MPESA_CONSUMER_KEY
+  mpesaConsumerSecret: MPESA_CONSUMER_SECRET
+  mpesaPasskey: MPESA_PASSKEY
+  mpesaCallbackUrl: MPESA_CALLBACK_URL
+  mpesaCallbackSecret: MPESA_CALLBACK_SECRET
+ingress:
+  enabled: true
+  className: nginx
+  host: akiba.example.com
+  tlsSecretName: akiba-tls
+  annotations: {}
+images:
+  web: ghcr.io/your-org/akiba-web:1.0.0
+  coreApi: ghcr.io/your-org/akiba-core-api:1.0.0
+  assistant: ghcr.io/your-org/akiba-assistant:1.0.0
+  fraudMl: ghcr.io/your-org/akiba-fraud-ml:1.0.0
+  worker: ghcr.io/your-org/akiba-worker:1.0.0
+replicas:
+  web: 2
+  coreApi: 2
+  assistant: 2
+  fraudMl: 2
+  worker: 2
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 8
+  targetCPUUtilizationPercentage: 70
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+resources:
+  web: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: 500m, memory: 512Mi } }
+  coreApi: { requests: { cpu: 200m, memory: 256Mi }, limits: { cpu: "1", memory: 1Gi } }
+  assistant: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: 500m, memory: 512Mi } }
+  fraudMl: { requests: { cpu: 100m, memory: 256Mi }, limits: { cpu: "1", memory: 1Gi } }
+  worker: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: 500m, memory: 512Mi } }
+fraudModel:
+  # Set to a PVC populated by your approved model delivery process; leave empty for rules-only scoring.
+  existingClaim: ""

@@ -1,0 +1,16 @@
+.env
+node_modules/
+.next/
+dist/
+__pycache__/
+*.pyc
+.venv/
+*.log
+.DS_Store
+*.joblib
+services/fraud-ml/models/
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+*.pem

@@ -1,0 +1,296 @@
+openapi: 3.1.0
+info:
+  title: Akiba Core API
+  version: 1.0.0
+  description: Session-authenticated KES accounts, M-Pesa deposits, transfers, savings goals, and assistant data APIs.
+servers:
+  - url: http://localhost:4000
+tags:
+  - name: Authentication
+  - name: Accounts
+  - name: Payments
+  - name: Assistant
+paths:
+  /health:
+    get:
+      tags: [Accounts]
+      summary: Service health
+      responses:
+        "200": { description: Healthy }
+  /metrics:
+    get:
+      tags: [Accounts]
+      summary: Prometheus metrics
+      responses:
+        "200": { description: Prometheus text exposition }
+  /auth/register:
+    post:
+      tags: [Authentication]
+      summary: Create a user, zero-balance account, and session cookies
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password]
+              properties:
+                name: { type: string, minLength: 2, maxLength: 80 }
+                email: { type: string, format: email, maxLength: 254 }
+                password: { type: string, minLength: 12, maxLength: 100 }
+      responses:
+        "201": { description: Created; HttpOnly session cookies are set }
+        "400": { description: Invalid input }
+        "409": { description: Email already exists }
+  /auth/login:
+    post:
+      tags: [Authentication]
+      summary: Sign in or receive an MFA challenge
+      responses:
+        "200": { description: Session cookies or MFA challenge }
+        "401": { description: Invalid credentials }
+        "423": { description: Temporarily locked }
+  /auth/mfa/verify:
+    post:
+      tags: [Authentication]
+      summary: Complete an MFA sign-in challenge
+      responses:
+        "200": { description: Session cookies set }
+        "401": { description: Invalid challenge or code }
+  /auth/refresh:
+    post:
+      tags: [Authentication]
+      summary: Rotate the refresh session cookie
+      responses:
+        "200": { description: Session renewed }
+        "401": { description: Session expired }
+  /auth/logout:
+    post:
+      tags: [Authentication]
+      summary: Revoke the refresh session
+      responses:
+        "204": { description: Signed out }
+  /auth/password:
+    post:
+      tags: [Authentication]
+      security: [{ cookieAuth: [] }]
+      summary: Change the current password and revoke refresh sessions
+      responses:
+        "204": { description: Password changed }
+        "400": { description: Current password or new password is invalid }
+  /auth/mfa/setup:
+    post:
+      tags: [Authentication]
+      security: [{ cookieAuth: [] }]
+      summary: Create an encrypted TOTP setup secret
+      responses:
+        "200": { description: Secret and otpauth URI }
+        "503": { description: MFA encryption key unavailable }
+  /auth/mfa/status:
+    get:
+      tags: [Authentication]
+      security: [{ cookieAuth: [] }]
+      summary: Read current MFA state
+      responses:
+        "200": { description: MFA status }
+  /auth/mfa/enable:
+    post:
+      tags: [Authentication]
+      security: [{ cookieAuth: [] }]
+      summary: Verify and enable TOTP
+      responses:
+        "200": { description: MFA enabled }
+  /auth/mfa/disable:
+    post:
+      tags: [Authentication]
+      security: [{ cookieAuth: [] }]
+      summary: Disable TOTP with password and code
+      responses:
+        "200": { description: MFA disabled }
+  /me:
+    get:
+      tags: [Accounts]
+      security: [{ cookieAuth: [] }]
+      summary: Read the current user profile
+      responses:
+        "200": { description: Profile }
+    patch:
+      tags: [Accounts]
+      security: [{ cookieAuth: [] }]
+      summary: Update the current user's display name
+      responses:
+        "200": { description: Updated profile }
+  /accounts:
+    get:
+      tags: [Accounts]
+      security: [{ cookieAuth: [] }]
+      summary: List accounts with ledger-derived balances
+      responses:
+        "200": { description: Accounts }
+  /transactions:
+    get:
+      tags: [Accounts]
+      security: [{ cookieAuth: [] }]
+      summary: List recent transactions visible to the current user
+      responses:
+        "200": { description: Transactions }
+  /recipients:
+    get:
+      tags: [Accounts]
+      security: [{ cookieAuth: [] }]
+      summary: List transfer recipients
+      responses:
+        "200": { description: Recipients }
+  /transfers:
+    post:
+      tags: [Accounts]
+      security: [{ cookieAuth: [] }]
+      summary: Create an idempotent internal transfer in integer KES cents
+      parameters:
+        - in: header
+          name: idempotency-key
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 120 }
+      responses:
+        "201": { description: Posted transfer or held risk review }
+        "400": { description: Invalid transfer or insufficient funds }
+        "404": { description: Recipient not found }
+        "409": { description: Idempotency key reused with different transfer }
+  /deposits/mpesa:
+    post:
+      tags: [Payments]
+      security: [{ cookieAuth: [] }]
+      summary: Start an M-Pesa Express deposit prompt
+      parameters:
+        - in: header
+          name: idempotency-key
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 120 }
+      responses:
+        "202": { description: Prompt accepted or provider response needs reconciliation }
+        "400": { description: Invalid number, amount, or idempotency key }
+        "503": { description: Provider not configured or request rejected }
+  /deposits/{id}:
+    get:
+      tags: [Payments]
+      security: [{ cookieAuth: [] }]
+      summary: Read an owned deposit status
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Deposit status }
+        "404": { description: Not found }
+  /webhooks/mpesa/{secret}:
+    post:
+      tags: [Payments]
+      summary: Process a secret-path Daraja callback
+      parameters:
+        - in: path
+          name: secret
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Callback processed }
+        "400": { description: Callback did not match pending request }
+        "404": { description: Secret or payment not found }
+  /goals:
+    get:
+      tags: [Accounts]
+      security: [{ cookieAuth: [] }]
+      summary: List owned savings goals
+      responses:
+        "200": { description: Goals }
+    post:
+      tags: [Accounts]
+      security: [{ cookieAuth: [] }]
+      summary: Create a savings goal
+      responses:
+        "201": { description: Created }
+  /goals/{id}/contributions:
+    patch:
+      tags: [Accounts]
+      security: [{ cookieAuth: [] }]
+      summary: Record planning progress in integer KES cents
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Goal progress updated; no funds moved }
+        "404": { description: Goal not found }
+  /goals/{id}:
+    delete:
+      tags: [Accounts]
+      security: [{ cookieAuth: [] }]
+      summary: Delete an owned savings goal
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: Goal deleted }
+        "404": { description: Goal not found }
+  /notifications:
+    get:
+      tags: [Accounts]
+      security: [{ cookieAuth: [] }]
+      summary: List recent account notifications
+      responses:
+        "200": { description: Notifications }
+  /notifications/{id}/read:
+    patch:
+      tags: [Accounts]
+      security: [{ cookieAuth: [] }]
+      summary: Mark an owned notification as read
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Updated notification }
+        "404": { description: Notification not found }
+  /assistant/balance:
+    get:
+      tags: [Assistant]
+      security: [{ bearerAuth: [] }]
+      summary: Read the current user's balance for an assistant tool
+      responses:
+        "200": { description: Balance }
+  /assistant/transactions:
+    get:
+      tags: [Assistant]
+      security: [{ bearerAuth: [] }]
+      summary: Read current-user transactions
+      responses:
+        "200": { description: Transactions }
+  /assistant/summary:
+    get:
+      tags: [Assistant]
+      security: [{ bearerAuth: [] }]
+      summary: Read current-user 30-day ledger totals
+      responses:
+        "200": { description: Summary }
+  /assistant/flagged:
+    get:
+      tags: [Assistant]
+      security: [{ bearerAuth: [] }]
+      summary: Read current-user held transfers
+      responses:
+        "200": { description: Held transfers }
+  /assistant/tool-audit:
+    post:
+      tags: [Assistant]
+      security: [{ bearerAuth: [] }]
+      summary: Record an assistant tool call for audit
+      responses:
+        "204": { description: Audit event queued }
+components:
+  securitySchemes:
+    cookieAuth: { type: apiKey, in: cookie, name: akiba_access }
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }

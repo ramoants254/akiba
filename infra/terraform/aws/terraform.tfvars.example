@@ -1,0 +1,5 @@
+environment = "staging"
+aws_region = "af-south-1"
+kubernetes_version = "1.37"
+rabbitmq_engine_version = "4.3"
+operator_cidrs = ["203.0.113.10/32"] # Replace with your actual fixed public IP/VPN CIDR.
